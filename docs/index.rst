@@ -11,6 +11,7 @@ tests, and automatically generated traceability.
    :caption: Engineering Artifacts
 
    requirements
+   architecture
    specifications
    tests
    traceability
