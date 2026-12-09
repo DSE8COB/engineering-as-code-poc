@@ -2,7 +2,32 @@ project = 'Engineering as Code POC'
 extensions = ['sphinx_needs']
 html_theme = 'sphinx_rtd_theme'
 needs_types = [
-    {'directive': 'req', 'title': 'Requirement', 'prefix': 'REQ_', 'color': '#BFD8D2', 'style': 'node'},
-    {'directive': 'spec', 'title': 'Specification', 'prefix': 'SPEC_', 'color': '#FEDCD2', 'style': 'node'},
-    {'directive': 'test', 'title': 'Test Case', 'prefix': 'TEST_', 'color': '#DF744A', 'style': 'node'},
+    {
+        'directive': 'req',
+        'title': 'Requirement',
+        'prefix': 'REQ_',
+        'color': '#BFD8D2',
+        'style': 'node'
+    },
+    {
+        'directive': 'arch',
+        'title': 'Architecture',
+        'prefix': 'ARCH_',
+        'color': '#D6EAF8',
+        'style': 'node'
+    },
+    {
+        'directive': 'spec',
+        'title': 'Specification',
+        'prefix': 'SPEC_',
+        'color': '#FEDCD2',
+        'style': 'node'
+    },
+    {
+        'directive': 'test',
+        'title': 'Test Case',
+        'prefix': 'TEST_',
+        'color': '#DF744A',
+        'style': 'node'
+    }
 ]
