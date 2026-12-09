@@ -1,6 +1,16 @@
 project = 'Engineering as Code POC'
-extensions = ['sphinx_needs']
+
+extensions = [
+    'sphinx_needs',
+    'sphinxcontrib.plantuml'
+]
+
 html_theme = 'sphinx_rtd_theme'
+
+# PlantUML Configuration
+plantuml = 'plantuml'
+plantuml_output_format = 'svg'
+
 needs_types = [
     {
         'directive': 'req',
