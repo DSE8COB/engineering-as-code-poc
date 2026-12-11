@@ -2,7 +2,8 @@ project = 'Engineering as Code POC'
 
 extensions = [
     'sphinx_needs',
-    'sphinxcontrib.plantuml'
+    'sphinxcontrib.plantuml',
+    'sphinx.ext.graphviz'
 ]
 
 html_theme = 'sphinx_rtd_theme'
