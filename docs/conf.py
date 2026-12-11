@@ -41,3 +41,7 @@ needs_types = [
         'style': 'node'
     }
 ]
+
+# Custom HTML styling
+html_static_path = ['_static']
+html_css_files = ['custom.css']
