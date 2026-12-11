@@ -2,30 +2,37 @@ name: Publish Engineering Documentation
 
 'on':
   push:
-    branches:
-      - main
-
+    branches: [main]
   pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: engineering-pages
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-and-deploy:
+    # This POC supports PRs from branches in this repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repository
+      - name: Checkout main documentation and scripts
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -38,41 +45,64 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y plantuml graphviz
 
-      - name: Generate PR Change Impact Analysis
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Build main documentation
         run: |
-          python tools/pr_impact.py \
-            --base "$BASE_SHA" \
-            --docs docs \
-            --output docs/pr_impact.rst
-
-      - name: Add PR impact page to documentation
-        if: github.event_name == 'pull_request'
-        run: |
-          cat >> docs/index.rst <<'EOF'
-
-          .. toctree::
-             :maxdepth: 2
-             :caption: Pull Request Analysis
-
-             pr_impact
-          EOF
-
-      - name: Build documentation
-        run: sphinx-build -b html -W --keep-going docs _build/html
-
-      - name: Verify HTML output
-        run: |
+          sphinx-build -b html -W --keep-going docs _build/html
           test -f _build/html/index.html
 
-      - name: Verify PR impact output
-        if: github.event_name == 'pull_request'
+      - name: Build impact pages for all open same-repository PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          test -f _build/html/pr_impact.html
+          set -euo pipefail
+          mkdir -p _build/html/reviews
+          cat > _build/html/reviews/index.html <<'EOF'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Browse Pull Requests</title></head>
+          <body><main><h1>Browse Pull Requests</h1><p><a href="../index.html">Back to Engineering as Code</a></p><ul>
+          EOF
 
-      - name: Upload documentation for download
+          # Only same-repository branches are processed by this POC.
+          gh pr list --state open --limit 100 --json number,title,headRefOid,baseRefOid,isCrossRepository > "$RUNNER_TEMP/open-prs.json"
+          while IFS=$'\t' read -r number head_sha base_sha title; do
+            [ -n "$number" ] || continue
+            prdir="$RUNNER_TEMP/engineering-pr-$number"
+            git fetch --no-tags origin "$head_sha" "$base_sha"
+            git worktree add --detach "$prdir" "$head_sha"
+            mkdir -p "_build/html/reviews/pr-$number"
+            (
+              cd "$prdir"
+              python "$GITHUB_WORKSPACE/tools/pr_impact.py" --base "$base_sha" --docs docs --output docs/pr_impact.rst
+              printf '\n.. toctree::\n   :maxdepth: 1\n   :caption: Pull Request Analysis\n\n   pr_impact\n' >> docs/index.rst
+              sphinx-build -b html -W --keep-going docs "$GITHUB_WORKSPACE/_build/html/reviews/pr-$number"
+            )
+            test -f "_build/html/reviews/pr-$number/pr_impact.html"
+            # Make the PR folder itself open the impact page.
+            cp "_build/html/reviews/pr-$number/pr_impact.html" "_build/html/reviews/pr-$number/impact.html"
+            printf '<li><a href="pr-%s/pr_impact.html">PR #%s</a> - %s</li>\n' "$number" "$number" "$(printf '%s' "$title" | sed 's/\&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g;s/"/\&quot;/g')" >> _build/html/reviews/index.html
+            git worktree remove --force "$prdir"
+          done < <(jq -r '.[] | select(.isCrossRepository == false) | [.number,.headRefOid,.baseRefOid,.title] | @tsv' "$RUNNER_TEMP/open-prs.json")
+
+          cat >> _build/html/reviews/index.html <<'EOF'
+          </ul></main></body></html>
+          EOF
+
+          # Add a navigation link to the generated main page, without changing docs/index.rst.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('_build/html/index.html')
+          html = p.read_text(encoding='utf-8')
+          link = '<p><a href="reviews/index.html">Browse Pull Requests</a></p>'
+          if '</main>' in html:
+              html = html.replace('</main>', link + '</main>', 1)
+          elif '</body>' in html:
+              html = html.replace('</body>', link + '</body>', 1)
+          else:
+              raise SystemExit('Cannot locate HTML insertion point')
+          p.write_text(html, encoding='utf-8')
+          PY
+
+      - name: Upload downloadable documentation
         uses: actions/upload-artifact@v4
         with:
           name: engineering-documentation
@@ -80,25 +110,10 @@ jobs:
           if-no-files-found: error
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: _build/html
 
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-
-    permissions:
-      pages: write
-      id-token: write
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
