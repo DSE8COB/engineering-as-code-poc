@@ -1,0 +1,23 @@
+/* Expand the main documentation content */
+.wy-nav-content {
+    max-width: none !important;
+    width: auto !important;
+}
+
+/* Allow tables to use available width */
+.wy-table-responsive {
+    overflow-x: auto !important;
+    max-width: 100%;
+}
+
+/* Improve traceability table layout */
+table.dataTable {
+    width: 100% !important;
+}
+
+/* Keep dependency diagrams within the content area */
+.wy-nav-content img,
+.wy-nav-content svg {
+    max-width: 100%;
+    height: auto;
+}
