@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
@@ -12,27 +13,67 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+
       - name: Install PlantUML and Graphviz
         run: |
           sudo apt-get update
           sudo apt-get install -y plantuml graphviz
+
+      - name: Generate PR Change Impact Analysis
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python tools/pr_impact.py \
+            --base "$BASE_SHA" \
+            --docs docs \
+            --output docs/pr_impact.rst
+
+      - name: Add PR impact page to documentation
+        if: github.event_name == 'pull_request'
+        run: |
+          cat >> docs/index.rst <<'EOF'
+
+          .. toctree::
+             :maxdepth: 2
+             :caption: Pull Request Analysis
+
+             pr_impact
+          EOF
+
       - name: Build documentation
         run: sphinx-build -b html -W --keep-going docs _build/html
+
       - name: Verify HTML output
-        run: test -f _build/html/index.html
+        run: |
+          test -f _build/html/index.html
+
+      - name: Verify PR impact output
+        if: github.event_name == 'pull_request'
+        run: |
+          test -f _build/html/pr_impact.html
+
       - name: Upload documentation for download
         uses: actions/upload-artifact@v4
         with:
           name: engineering-documentation
           path: _build/html
           if-no-files-found: error
+
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
@@ -40,15 +81,18 @@ jobs:
           path: _build/html
 
   deploy:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main')
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+
     permissions:
       pages: write
       id-token: write
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - name: Deploy GitHub Pages
         id: deployment
