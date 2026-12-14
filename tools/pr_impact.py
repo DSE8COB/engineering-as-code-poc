@@ -140,12 +140,56 @@ def render(before, after, base):
     out += ['', '']
     return '\n'.join(out)
 
+def inject_homepage(path):
+    """Add a visible PR browser link to the built Sphinx homepage, idempotently."""
+    from html import escape
+
+    page = Path(path)
+    if not page.is_file():
+        raise SystemExit(f"Built homepage not found: {page}")
+    browser = page.parent / 'reviews' / 'index.html'
+    if not browser.is_file():
+        raise SystemExit(f"PR browser not found: {browser}")
+
+    html = page.read_text(encoding='utf-8')
+    marker = 'id="pr-impact-analysis"'
+    if marker in html:
+        print(f"PR navigation already exists in {page}")
+        return
+
+    section = (
+        '<section id="pr-impact-analysis" class="section">\n'
+        '<h2>Pull Request Impact Analysis</h2>\n'
+        '<p>Explore changes between the main branch and pull requests, '
+        'including before/after comparisons and impacted engineering artifacts.</p>\n'
+        '<p><a class="reference internal" href="reviews/index.html">'
+        'Browse PR Impact Analysis</a></p>\n'
+        '</section>\n'
+    )
+    # Sphinx RTD theme uses role="main"; fall back to semantic main or body.
+    for pattern in (r'(<div\b[^>]*\brole=["\']main["\'][^>]*>)',
+                    r'(<main\b[^>]*>)', r'(<body\b[^>]*>)'):
+        if re.search(pattern, html, flags=re.I):
+            html = re.sub(pattern, lambda m: m.group(1) + '\n' + section,
+                          html, count=1, flags=re.I)
+            page.write_text(html, encoding='utf-8')
+            print(f"Added dynamic PR navigation to {page}")
+            return
+    raise SystemExit(f"Cannot find HTML insertion point in {page}")
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--base', required=True)
+    ap.add_argument('--base', help='Git base revision for PR comparison')
+    ap.add_argument('--inject-homepage', metavar='HTML_PATH',
+                    help='Insert PR browser link into an already built index.html')
     ap.add_argument('--docs', default='docs')
     ap.add_argument('--output', default='docs/pr_impact.rst')
     args = ap.parse_args()
+    if args.inject_homepage:
+        inject_homepage(args.inject_homepage)
+        return
+    if not args.base:
+        ap.error('--base is required unless --inject-homepage is used')
     before = collect(args.docs, args.base)
     after = collect(args.docs)
     output = Path(args.output)
