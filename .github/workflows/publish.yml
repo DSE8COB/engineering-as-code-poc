@@ -1,6 +1,6 @@
 name: Publish Engineering Documentation
 
-'on':
+on:
   push:
     branches: [main]
   pull_request:
@@ -18,13 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    # This POC supports PRs from branches in this repository.
+  build:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - name: Checkout main documentation and scripts
         uses: actions/checkout@v4
@@ -45,6 +42,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y plantuml graphviz
 
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
       - name: Build main documentation
         run: |
           sphinx-build -b html -W --keep-going docs _build/html
@@ -56,51 +56,106 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+
           mkdir -p _build/html/reviews
+
           cat > _build/html/reviews/index.html <<'EOF'
-          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Browse Pull Requests</title></head>
-          <body><main><h1>Browse Pull Requests</h1><p><a href="../index.html">Back to Engineering as Code</a></p><ul>
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Browse Pull Requests</title>
+          </head>
+          <body>
+          <main>
+          <h1>Browse Pull Requests</h1>
+          <p><a href="../index.html">Back to Engineering as Code</a></p>
+          <ul>
           EOF
 
-          # Only same-repository branches are processed by this POC.
-          gh pr list --state open --limit 100 --json number,title,headRefOid,baseRefOid,isCrossRepository > "$RUNNER_TEMP/open-prs.json"
+          gh pr list \
+            --state open \
+            --limit 100 \
+            --json number,title,headRefOid,baseRefOid,isCrossRepository \
+            > "$RUNNER_TEMP/open-prs.json"
+
           while IFS=$'\t' read -r number head_sha base_sha title; do
+
             [ -n "$number" ] || continue
+
             prdir="$RUNNER_TEMP/engineering-pr-$number"
+
             git fetch --no-tags origin "$head_sha" "$base_sha"
             git worktree add --detach "$prdir" "$head_sha"
+
             mkdir -p "_build/html/reviews/pr-$number"
+
             (
               cd "$prdir"
-              python "$GITHUB_WORKSPACE/tools/pr_impact.py" --base "$base_sha" --docs docs --output docs/pr_impact.rst
+
+              python "$GITHUB_WORKSPACE/tools/pr_impact.py" \
+                --base "$base_sha" \
+                --docs docs \
+                --output docs/pr_impact.rst
+
               printf '\n.. toctree::\n   :maxdepth: 1\n   :caption: Pull Request Analysis\n\n   pr_impact\n' >> docs/index.rst
-              sphinx-build -b html -W --keep-going docs "$GITHUB_WORKSPACE/_build/html/reviews/pr-$number"
+
+              sphinx-build -b html -W --keep-going \
+                docs \
+                "$GITHUB_WORKSPACE/_build/html/reviews/pr-$number"
             )
+
             test -f "_build/html/reviews/pr-$number/pr_impact.html"
-            # Make the PR folder itself open the impact page.
-            cp "_build/html/reviews/pr-$number/pr_impact.html" "_build/html/reviews/pr-$number/impact.html"
-            printf '<li><a href="pr-%s/pr_impact.html">PR #%s</a> - %s</li>\n' "$number" "$number" "$(printf '%s' "$title" | sed 's/\&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g;s/"/\&quot;/g')" >> _build/html/reviews/index.html
+
+            cp \
+              "_build/html/reviews/pr-$number/pr_impact.html" \
+              "_build/html/reviews/pr-$number/impact.html"
+
+            safe_title=$(printf '%s' "$title" | sed 's/\&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g;s/"/\&quot;/g')
+
+            printf '<li><a href="pr-%s/pr_impact.html">PR #%s</a> - %s</li>\n' \
+              "$number" "$number" "$safe_title" \
+              >> _build/html/reviews/index.html
+
             git worktree remove --force "$prdir"
-          done < <(jq -r '.[] | select(.isCrossRepository == false) | [.number,.headRefOid,.baseRefOid,.title] | @tsv' "$RUNNER_TEMP/open-prs.json")
+
+          done < <(
+            jq -r '.[] | select(.isCrossRepository == false) |
+            [.number,.headRefOid,.baseRefOid,.title] | @tsv' \
+            "$RUNNER_TEMP/open-prs.json"
+          )
 
           cat >> _build/html/reviews/index.html <<'EOF'
-          </ul></main></body></html>
+          </ul>
+          </main>
+          </body>
+          </html>
           EOF
 
-          # Add a navigation link to the generated main page, without changing docs/index.rst.
           python - <<'PY'
           from pathlib import Path
-          p = Path('_build/html/index.html')
-          html = p.read_text(encoding='utf-8')
+
+          p = Path("_build/html/index.html")
+          html = p.read_text(encoding="utf-8")
+
           link = '<p><a href="reviews/index.html">Browse Pull Requests</a></p>'
-          if '</main>' in html:
-              html = html.replace('</main>', link + '</main>', 1)
-          elif '</body>' in html:
-              html = html.replace('</body>', link + '</body>', 1)
+
+          if "</main>" in html:
+              html = html.replace("</main>", link + "</main>", 1)
+          elif "</body>" in html:
+              html = html.replace("</body>", link + "</body>", 1)
           else:
-              raise SystemExit('Cannot locate HTML insertion point')
-          p.write_text(html, encoding='utf-8')
+              raise SystemExit("Cannot locate HTML insertion point")
+
+          p.write_text(html, encoding="utf-8")
           PY
+
+      - name: Verify generated documentation
+        run: |
+          test -f _build/html/index.html
+          test -f _build/html/reviews/index.html
+          echo "Documentation verified successfully"
 
       - name: Upload downloadable documentation
         uses: actions/upload-artifact@v4
@@ -112,8 +167,22 @@ jobs:
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages
           path: _build/html
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
