@@ -63,15 +63,15 @@ jobs:
           <!doctype html>
           <html lang="en">
           <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Browse Pull Requests</title>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>Browse Pull Requests</title>
           </head>
           <body>
           <main>
-          <h1>Browse Pull Requests</h1>
-          <p><a href="../index.html">Back to Engineering as Code</a></p>
-          <ul>
+            <h1>Browse Pull Requests</h1>
+            <p><a href="../index.html">Back to Engineering as Code</a></p>
+            <ul>
           EOF
 
           gh pr list \
@@ -81,7 +81,6 @@ jobs:
             > "$RUNNER_TEMP/open-prs.json"
 
           while IFS=$'\t' read -r number head_sha base_sha title; do
-
             [ -n "$number" ] || continue
 
             prdir="$RUNNER_TEMP/engineering-pr-$number"
@@ -122,40 +121,100 @@ jobs:
 
           done < <(
             jq -r '.[] | select(.isCrossRepository == false) |
-            [.number,.headRefOid,.baseRefOid,.title] | @tsv' \
-            "$RUNNER_TEMP/open-prs.json"
+              [.number,.headRefOid,.baseRefOid,.title] | @tsv' \
+              "$RUNNER_TEMP/open-prs.json"
           )
 
           cat >> _build/html/reviews/index.html <<'EOF'
-          </ul>
+            </ul>
           </main>
           </body>
           </html>
           EOF
 
+      - name: Add PR Impact Analysis link to homepage
+        run: |
           python - <<'PY'
           from pathlib import Path
+          import re
 
-          p = Path("_build/html/index.html")
-          html = p.read_text(encoding="utf-8")
+          homepage = Path("_build/html/index.html")
+          reviews = Path("_build/html/reviews/index.html")
 
-          link = '<p><a href="reviews/index.html">Browse Pull Requests</a></p>'
+          if not reviews.exists():
+              raise SystemExit("PR reviews index not generated")
 
-          if "</main>" in html:
-              html = html.replace("</main>", link + "</main>", 1)
-          elif "</body>" in html:
-              html = html.replace("</body>", link + "</body>", 1)
-          else:
-              raise SystemExit("Cannot locate HTML insertion point")
+          html = homepage.read_text(encoding="utf-8")
 
-          p.write_text(html, encoding="utf-8")
+          marker = 'id="pr-impact-navigation"'
+
+          if marker not in html:
+              navigation = """
+              <section id="pr-impact-navigation"
+                       style="margin:20px 0;
+                              padding:20px;
+                              border-left:5px solid #007bc0;
+                              background:#f3f7fb;
+                              color:#17212b;">
+
+                <h2>Pull Request Impact Analysis</h2>
+
+                <p>
+                  Explore engineering changes and their
+                  potential impact across requirements,
+                  architecture, specifications and tests.
+                </p>
+
+                <p>
+                  <a href="reviews/index.html"
+                     style="font-weight:bold;color:#005a91;">
+                    Browse Pull Requests &rarr;
+                  </a>
+                </p>
+
+              </section>
+              """
+
+              patterns = [
+                  r'<main\b[^>]*>',
+                  r'<div\b[^>]*\brole=["\']main["\'][^>]*>',
+                  r'<div\b[^>]*\bclass=["\'][^"\']*\bbody\b[^"\']*["\'][^>]*>',
+              ]
+
+              for pattern in patterns:
+                  match = re.search(
+                      pattern, html, flags=re.IGNORECASE
+                  )
+
+                  if match:
+                      html = (
+                          html[:match.end()]
+                          + navigation
+                          + html[match.end():]
+                      )
+                      break
+              else:
+                  raise SystemExit(
+                      "Sphinx homepage content container not found"
+                  )
+
+              homepage.write_text(html, encoding="utf-8")
+
+          print("PR Impact Analysis navigation added")
           PY
 
       - name: Verify generated documentation
         run: |
           test -f _build/html/index.html
           test -f _build/html/reviews/index.html
-          echo "Documentation verified successfully"
+
+          grep -q 'id="pr-impact-navigation"' \
+            _build/html/index.html
+
+          grep -q 'href="reviews/index.html"' \
+            _build/html/index.html
+
+          echo "Homepage navigation verified successfully"
 
       - name: Upload downloadable documentation
         uses: actions/upload-artifact@v4
