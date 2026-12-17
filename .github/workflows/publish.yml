@@ -109,8 +109,32 @@ jobs:
           for page in Path('_build/html/reviews').glob('pr-*/pr_impact.html'):
               html = page.read_text(encoding='utf-8')
               if 'id="farm-impact-assistant"' not in html:
-                  pos = html.lower().rfind('</body>')
-                  if pos < 0: raise SystemExit(f'Missing body closing tag: {page}')
+                  # Insert the widget inside the Sphinx main content area
+                  import re
+                  
+                  match = re.search(
+                      r'</(?:div|section)>\s*</(?:div|section)>\s*<footer\b',
+                      html,
+                      flags=re.IGNORECASE
+                  )
+                  
+                  if match:
+                      pos = match.start()
+                  else:
+                      # Fallback: insert before the footer
+                      footer = re.search(
+                          r'<footer\b',
+                          html,
+                          flags=re.IGNORECASE
+                      )
+                  
+                      if footer:
+                          pos = footer.start()
+                      else:
+                          raise SystemExit(
+                              f"Could not locate Sphinx footer in {page}"
+                          )
+                  
                   html = html[:pos] + widget + html[pos:]
               page.write_text(html, encoding='utf-8')
               (page.parent/'impact.html').write_text(html, encoding='utf-8')
