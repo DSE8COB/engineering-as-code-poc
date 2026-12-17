@@ -5,7 +5,7 @@ System Requirements
    :id: REQ_001
    :status: approved
 
-   The vehicle shall automatically lock all doors when vehicle speed exceeds 20 km/h.
+   The vehicle shall automatically lock all doors when vehicle speed exceeds 15 km/h.
 
 .. req:: Manual Door Unlocking
    :id: REQ_002
