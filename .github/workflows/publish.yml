@@ -221,12 +221,69 @@ jobs:
               else: raise SystemExit('Sphinx homepage content container not found')
               homepage.write_text(html, encoding='utf-8')
           PY_NAV
+      - name: Add Proposal Impact Analysis section to homepage
+        run: |
+          python - <<'PY_PROPOSAL'
+          from pathlib import Path
+          import re
+          homepage = Path('_build/html/index.html')
+          html = homepage.read_text(encoding='utf-8')
+          section = r'''<section id="proposal-impact-analysis" style="margin:28px 0;padding:22px;border:1px solid #a9c5d8;border-left:5px solid #007bc0;border-radius:8px;background:#f3f8fc;color:#17212b">
+          <h2>Proposal Impact Analysis | AI-Assisted</h2>
+          <p>Evaluate a new or updated requirement proposal against existing engineering artifacts before implementation.</p>
+          <div style="display:grid;gap:10px;max-width:760px">
+            <label for="proposal-type">Proposal type</label>
+            <select id="proposal-type" style="padding:8px;background:white;color:#17212b"><option value="new">New requirement</option><option value="updated">Updated requirement</option></select>
+            <label for="proposal-pdf">Requirement PDF</label>
+            <input id="proposal-pdf" type="file" accept="application/pdf,.pdf" style="max-width:100%">
+            <label for="proposal-question">Question for Bosch FARM</label>
+            <textarea id="proposal-question" rows="3" style="width:100%;padding:8px;background:white;color:#17212b" placeholder="Identify conflicts, affected artifacts, missing tests, and recommended actions."></textarea>
+            <button id="proposal-analyze" type="button" style="width:max-content;padding:9px 16px">Analyze Proposal</button>
+          </div>
+          <p style="font-size:.9em">PoC: requires the local FastAPI PDF endpoint on port 8001. The PDF is not uploaded to GitHub Pages; it is sent to your local backend when you click Analyze.</p>
+          <p id="proposal-status" role="status" aria-live="polite"></p>
+          <pre id="proposal-result" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:500px;overflow:auto"></pre>
+          </section>
+          <script>
+          (()=>{
+            const root=document.getElementById('proposal-impact-analysis');
+            if(!root||root.dataset.ready)return;root.dataset.ready='1';
+            const el=id=>root.querySelector('#'+id);
+            el('proposal-analyze').addEventListener('click',async()=>{
+              const file=el('proposal-pdf').files[0];
+              const question=el('proposal-question').value.trim();
+              const status=el('proposal-status'),result=el('proposal-result'),button=el('proposal-analyze');
+              if(!file||!file.name.toLowerCase().endsWith('.pdf')){status.textContent='Choose a PDF first.';return;}
+              if(file.size>10*1024*1024){status.textContent='PDF exceeds the 10 MB PoC limit.';return;}
+              if(!question){status.textContent='Enter a question first.';return;}
+              const form=new FormData();form.append('file',file);form.append('proposal_type',el('proposal-type').value);form.append('question',question);
+              button.disabled=true;result.textContent='';status.textContent='Analyzing proposal...';
+              try{
+                const response=await fetch('http://127.0.0.1:8001/api/impact/analyze-pdf',{method:'POST',body:form});
+                const data=await response.json();
+                if(!response.ok)throw Error(data.detail||'Backend returned HTTP '+response.status);
+                result.textContent=typeof data.answer==='string'?data.answer:JSON.stringify(data,null,2);
+                status.textContent='Analysis complete.';
+              }catch(error){status.textContent='Analysis unavailable: '+error.message+' Check the local PDF endpoint and browser security settings.';}
+              finally{button.disabled=false;}
+            });
+          })();
+          </script>'''
+          if 'id="proposal-impact-analysis"' not in html:
+              # Put this as the last homepage content section, before the Sphinx footer.
+              match = re.search(r'<footer\b', html, re.IGNORECASE)
+              if not match:
+                  raise SystemExit('Sphinx homepage footer not found')
+              html = html[:match.start()] + section + '\n' + html[match.start():]
+              homepage.write_text(html, encoding='utf-8')
+          PY_PROPOSAL
       - name: Verify generated documentation
         run: |
           test -f _build/html/index.html
           test -f _build/html/reviews/index.html
           grep -q 'id="pr-impact-navigation"' _build/html/index.html
           grep -q 'href="reviews/index.html"' _build/html/index.html
+          grep -q 'id="proposal-impact-analysis"' _build/html/index.html
           for page in _build/html/reviews/pr-*/pr_impact.html; do
             [ -f "$page" ] || break
             grep -q 'id="farm-impact-assistant"' "$page"
